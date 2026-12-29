@@ -33,4 +33,6 @@ if(!CRAN) {
 	    test.different.migration.methods(wpp.year = yr)
 	test.probabilistic.fdmp()
 	test.probabilistic.fdmp(annual = FALSE)
+	test.subnat.fdm.trajectory.selection()
+	test.subnat.fdm.default.schedules() # generates warnings
 }

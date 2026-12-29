@@ -1,3 +1,23 @@
+12.0-6 (12/29/2026)
+------
+Bug fixes in the FDM migration methods:
+
+    - Out-migration schedules are now matched to the migration trajectories by their position. 
+      Previously, the projection failed if trajectories given as rates were not numbered 
+      consecutively from 1 (e.g. if exported from bayesMig with thinning), or if there were 
+      fewer migration trajectories than nr.traj, i.e. if they were re-sampled.
+
+    - The default Rogers-Castro schedules, used if mig.fdm is not given, had wrong age labels 
+      in 5-year simulations. It affected pop.predict.subnat, as well as locations in pop.predict 
+      that are not included in the default FDM dataset. If total migration was given as rates, 
+      the projection failed; if given as counts, the age distribution of migration was wrong 
+      and thus, the resulting population was incorrect.
+
+    - Method "fdmp" failed for multiple migration trajectories given as counts if there was no 
+      migFDMtraj file. The variance denominator v is now set to 1 in such a case, consistently 
+      with migration given as rates.
+
+
 12.0-5 (11/20/2026)
 ------
 New argument 'stat' in project.pasfr allows to project PASFR for the mean TFR 

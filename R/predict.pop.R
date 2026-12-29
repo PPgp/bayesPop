@@ -648,8 +648,7 @@ load.inputs <- function(inputs, start.year, present.year, end.year, wpp.year, fi
 	        if(any(!all.country.codes %in% mig.rc.inout$country_code)){
 	            # create a dataset of model Rogers-Castro for missing countries
 	            missing <- all.country.codes[!all.country.codes %in% mig.rc.inout$country_code]
-	            migio <- data.table(age = ages.all(annual, observed = TRUE), 
-	                                `in` = rcastro.schedule(annual))[, out := `in`]
+	            migio <- .get.default.fdm.schedule(annual)
 	            mig.rc.miss <- migio[rep(migio[, .I], length(missing))]
 	            mig.rc.miss[, country_code := rep(missing, each = nrow(migio))]
 	            mig.rc.inout <- rbind(mig.rc.inout[country_code %in% all.country.codes],
@@ -967,6 +966,15 @@ load.inputs <- function(inputs, start.year, present.year, end.year, wpp.year, fi
     df
 }
 
+.get.default.fdm.schedule <- function(annual = FALSE) {
+    # model Rogers-Castro for both, in- and out-migration;
+    # age is numeric for annual and in the form 0-4, ..., 100+ for 5-year data
+    ages <- ages.all(annual, observed = TRUE)
+    if(!annual) ages <- get.age.labels(ages, last.open = TRUE)
+    rc <- rcastro.schedule(annual)
+    return(data.table(age = ages, `in` = rc, out = rc))
+}
+
 migration.totals2age <- function(df, ages = NULL, annual = FALSE, time.periods = NULL, 
                                  scale = 1, method = "rc", 
                                  sex = "M", id.col = "country_code", 
@@ -977,7 +985,7 @@ migration.totals2age <- function(df, ages = NULL, annual = FALSE, time.periods =
     age <- sex.ratio <- summig.orig <- migrate <- rate_code <- year <- totpop <- NULL
     IM <- beta0 <- beta1 <- beta1neg <- OM <- `in` <- out <- rxstar_in <- rxstar_out <- i.rxstar_in <- i.rxstar_in_denom <- i.rxstar_out <- NULL
     i.IM <- i.OM <- i.out <- i.v <- i.rxstar_out_denom <- i.totmig <- NULL
-    slope <- iota <- o <- mig2 <- sigma <- mig_dif <- i.mig_dif <- sum_mig_sampl <- sum_mig <- i.sum_sigma <- NULL
+    v <- slope <- iota <- o <- mig2 <- sigma <- mig_dif <- i.mig_dif <- sum_mig_sampl <- sum_mig <- i.sum_sigma <- NULL
     mig_sign <- sx <- i.prop_in <- i.prop_out <- NULL
     debug <- FALSE
     if(is.null(dim(df))) df <- t(df)
@@ -1095,6 +1103,7 @@ migration.totals2age <- function(df, ages = NULL, annual = FALSE, time.periods =
         if(! "out_sex_ratio" %in% colnames(migiotmp)) migiotmp[, out_sex_ratio := 0.5]
         migiotmp[is.na(in_sex_ratio), in_sex_ratio := 0.5]
         migiotmp[is.na(out_sex_ratio), out_sex_ratio := 0.5]
+        if(! "v" %in% colnames(migiotmp)) migiotmp[, v := 1] # default variance denominator, used when sampling (fdmp with multiple trajectories)
         
         if(! mig.is.rate){ # migration given as counts; distribute into ages via the FDM method
             if(is.null(pop)) stop("Population needs to be passed for the FDM method.")
@@ -1160,7 +1169,6 @@ migration.totals2age <- function(df, ages = NULL, annual = FALSE, time.periods =
             migiotmp[, `:=`(rxstar_in = `in`)]
             if(method == "fdmp")
                 migiotmp[, `:=`(rxstar_in = rxstar_in * popglob)] # weight by population
-            if(! "v" %in% colnames(migiotmp)) migiotmp[, `:=`(v = 1)] # put a placeholder for v (unless there are multiple age-spec trajectories, it won't be used)
             migiotmp[, `:=`(rxstar_in_denom = sum(rxstar_in)), by = c(id.col, "year")]
             # here we will be passing the in-migration possibly weighted by population; 
             # the out-migration will be weighted within the CCM using pop of the predicted year
@@ -2233,8 +2241,11 @@ get.country.inputs <- function(country, inputs, nr.traj, country.name) {
 	    ratecodes <- if("code" %in% names(attributes(inpc[[par]]))) attr(inpc[[par]], "code")[indices[[par]], , drop=FALSE] else NULL
 	    migio <- NULL
 	    if("rc.out" %in% names(attributes(inpc[[par]]))) {
-	        migio <- attr(inpc[[par]], "rc.out")[trajectory %in% indices[[par]]]
-	        migio[, trajectory := .GRP, by = "trajectory"]
+	        # one row per trajectory, in the same order as the trajectories in inpc[[par]];
+	        # select by position (as for rates) because the original numbering can be arbitrary
+	        # and indices can contain duplicates if re-sampled
+	        migio <- attr(inpc[[par]], "rc.out")[indices[[par]]]
+	        migio[, trajectory := seq_len(.N)]
 	    }
 		inpc[[par]] <- inpc[[par]][,indices[[par]], , drop=FALSE] # age-specific, thus 3-d arrays
 		if(!is.null(rates)) {

@@ -652,5 +652,104 @@ test.probabilistic.fdmp <- function(wpp.year = 2024, annual = TRUE) {
     unlink(migfdmtraj)
 }
 
+test.subnat.fdm.trajectory.selection <- function() {
+    # Migration rates and out-migration schedules must be selected consistently,
+    # regardless of how trajectories are numbered and whether they are re-sampled
+    test.name <- "Selecting FDM migration trajectories in subnational projections"
+    start.test(test.name)
+    data.dir <- file.path(find.package("bayesPop"), "extdata")
+    # TFR projections with 30 trajectories, so that nr.traj can be larger than
+    # the number of migration trajectories
+    tfr.reg.dir <- tempfile()
+    tfr.predict.subnat(124, my.tfr.file = file.path(find.package("bayesTFR"), 'extdata', 'subnational_tfr_template.txt'),
+                       sim.dir = file.path(find.package("bayesTFR"), "ex-data", "bayesTFR.output"),
+                       output.dir = tfr.reg.dir, start.year = 2013)
+    migfile <- tempfile()
+    sim.dir <- tempfile()
+    locations <- read.delim(file.path(data.dir, "CANlocations.txt"))
+    regions <- locations$reg_code[locations$location_type == 4]
+    years <- c(2023, 2028, 2033)
+    nr.mig <- 5
+    set.seed(1)
+    mig <- expand.grid(Year = years, Trajectory = 1:nr.mig, LocID = regions)
+    mig$Migration <- rnorm(nrow(mig), mean = 0.005, sd = 0.005)
+    mig <- mig[, c("LocID", "Year", "Trajectory", "Migration")]
+    # in- and out-migration age schedules
+    rcfile <- tempfile()
+    rc <- rcastro.schedule(annual = FALSE)
+    ages <- bayesPop:::get.age.labels(bayesPop:::ages.all(FALSE, observed = TRUE), last.open = TRUE)
+    write.table(data.frame(reg_code = rep(regions, each = length(ages)), age = ages, `in` = rc, out = rc, check.names = FALSE),
+                file = rcfile, sep = "\t", row.names = FALSE, quote = FALSE)
+    run.pred <- function(traj.labels, nr.traj) {
+        write.csv(transform(mig, Trajectory = traj.labels[Trajectory]), file = migfile, row.names = FALSE)
+        set.seed(1)
+        pop.predict.subnat(output.dir = sim.dir, locations = file.path(data.dir, "CANlocations.txt"),
+                           present.year = 2020, end.year = 2035, wpp.year = 2019,
+                           nr.traj = nr.traj, replace.output = TRUE, verbose = FALSE,
+                           inputs = list(popM = file.path(data.dir, "CANpopM.txt"),
+                                         popF = file.path(data.dir, "CANpopF.txt"),
+                                         patterns = file.path(data.dir, "CANpatterns.txt"),
+                                         tfr.sim.dir = file.path(tfr.reg.dir, "subnat", "c124"),
+                                         migtraj = migfile, mig.fdm = rcfile),
+                           mig.age.method = "fdmp", mig.is.rate = c(FALSE, TRUE))
+    }
+    # Trajectories not numbered 1, 2, ... (e.g. thinned by bayesMig) give the same results
+    pop.seq <- get.pop("P658", run.pred(1:nr.mig, nr.traj = nr.mig))
+    pop.gap <- get.pop("P658", run.pred((1:nr.mig)*20, nr.traj = nr.mig))
+    stopifnot(dim(pop.gap)[4] == nr.mig)
+    stopifnot(isTRUE(all.equal(pop.seq, pop.gap)))
+
+    # More trajectories requested than available for migration, i.e. they are re-sampled
+    pop.resampl <- get.pop("P658", run.pred(1:nr.mig, nr.traj = 30))
+    stopifnot(dim(pop.resampl)[4] == 30)
+    stopifnot(!anyNA(pop.resampl))
+
+    test.ok(test.name)
+    unlink(sim.dir, recursive = TRUE)
+    unlink(tfr.reg.dir, recursive = TRUE)
+    unlink(migfile)
+    unlink(rcfile)
+}
+
+test.subnat.fdm.default.schedules <- function() {
+    # 5-year subnational FDM projections without mig.fdm use Rogers-Castro,
+    # i.e. they should be the same as if Rogers-Castro is passed explicitly
+    test.name <- "Default FDM schedules in 5-year subnational projections"
+    start.test(test.name)
+    data.dir <- file.path(find.package("bayesPop"), "extdata")
+    locations <- read.delim(file.path(data.dir, "CANlocations.txt"))
+    regions <- locations$reg_code[locations$location_type == 4]
+    rcfile <- tempfile()
+    migfile <- tempfile()
+    sim.dir <- tempfile()
+    rc <- rcastro.schedule(annual = FALSE)
+    ages <- bayesPop:::get.age.labels(bayesPop:::ages.all(FALSE, observed = TRUE), last.open = TRUE)
+    write.table(data.frame(reg_code = rep(regions, each = length(ages)), age = ages, `in` = rc, out = rc, check.names = FALSE),
+                file = rcfile, sep = "\t", row.names = FALSE, quote = FALSE)
+    run.pred <- function(migration, is.rate, ...) {
+        write.csv(expand.grid(LocID = regions, Year = c(2023, 2028, 2033), Trajectory = 1, Migration = migration),
+                  file = migfile, row.names = FALSE)
+        set.seed(1)
+        pred <- pop.predict.subnat(output.dir = sim.dir, locations = file.path(data.dir, "CANlocations.txt"),
+                                   present.year = 2020, end.year = 2035, wpp.year = 2019, nr.traj = 1,
+                                   replace.output = TRUE, verbose = FALSE,
+                                   inputs = list(popM = file.path(data.dir, "CANpopM.txt"),
+                                                 popF = file.path(data.dir, "CANpopF.txt"),
+                                                 patterns = file.path(data.dir, "CANpatterns.txt"),
+                                                 migtraj = migfile, ...),
+                                   mig.age.method = "fdmp", mig.is.rate = c(FALSE, is.rate))
+        get.pop("P658{}", pred)
+    }
+    # total migration given as counts
+    stopifnot(isTRUE(all.equal(run.pred(50, FALSE), run.pred(50, FALSE, mig.fdm = rcfile))))
+    # total migration given as rates
+    stopifnot(isTRUE(all.equal(run.pred(0.005, TRUE), run.pred(0.005, TRUE, mig.fdm = rcfile))))
+
+    test.ok(test.name)
+    unlink(sim.dir, recursive = TRUE)
+    unlink(rcfile)
+    unlink(migfile)
+}
+
 
 #TODO: test project.pasfr function

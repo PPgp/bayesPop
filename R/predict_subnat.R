@@ -310,8 +310,7 @@ load.subnat.inputs <- function(inputs, start.year, present.year, end.year, wpp.y
     if(is.fdm){
       if(is.null(inputs[["mig.fdm"]])){
         # create a dataset of model Rogers-Castro
-        migio <- data.table(age = ages.all(annual, observed = TRUE),
-                            `in` = rcastro.schedule(annual))[, out := `in`]
+        migio <- .get.default.fdm.schedule(annual)
         mig.rc.inout <- migio[rep(migio[, .I], length(region.codes))]
         mig.rc.inout[, country_code := rep(region.codes, each = nrow(migio))]
         warning("Item 'mig.fdm' is missing for the migration FDM method. Using model Rogers-Castro for both, in- and out-migration.")
